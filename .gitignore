@@ -1,0 +1,12 @@
+# dependencies (Render/host installs these itself)
+node_modules/
+server/node_modules/
+
+# logs & OS junk
+*.log
+npm-debug.log*
+.DS_Store
+Thumbs.db
+
+# local env
+.env

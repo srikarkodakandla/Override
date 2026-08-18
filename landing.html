@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OVERDRIVE — Neon Power Racing</title>
+  <meta name="description" content="OVERDRIVE — an arcade racer with power-up combat, a career ladder, and live online multiplayer. Play free in your browser or install the app." />
+  <meta name="theme-color" content="#17e0ff" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <style>
+    :root { --neon:#17e0ff; --pink:#ff4fd8; --violet:#a56bff; }
+    * { margin:0; padding:0; box-sizing:border-box; }
+    html { scroll-behavior:smooth; }
+    body { font-family:"Segoe UI",system-ui,sans-serif; color:#eaf2ff; background:#05060c; overflow-x:hidden; }
+    a { color:inherit; text-decoration:none; }
+    .wrap { max-width:1120px; margin:0 auto; padding:0 22px; }
+
+    /* animated backdrop */
+    .bg { position:fixed; inset:0; z-index:-1;
+      background:
+        radial-gradient(1200px 600px at 70% -10%, rgba(90,120,255,.28), transparent 60%),
+        radial-gradient(900px 500px at 10% 110%, rgba(255,79,216,.20), transparent 60%),
+        #05060c; }
+    .bg::after { content:""; position:absolute; inset:0; opacity:.5;
+      background-image:linear-gradient(rgba(23,224,255,.06) 1px,transparent 1px),linear-gradient(90deg,rgba(23,224,255,.06) 1px,transparent 1px);
+      background-size:44px 44px; mask-image:linear-gradient(180deg,transparent,black 30%,black 70%,transparent); }
+
+    /* nav */
+    nav { position:sticky; top:0; z-index:20; backdrop-filter:blur(10px); background:rgba(5,6,12,.55); border-bottom:1px solid rgba(255,255,255,.08); }
+    nav .wrap { display:flex; align-items:center; justify-content:space-between; height:66px; }
+    .logo { display:flex; align-items:center; gap:12px; font-weight:900; letter-spacing:4px; font-size:20px; }
+    .logo img { width:30px; height:30px; }
+    .logo b { background:linear-gradient(90deg,var(--neon),var(--violet),var(--pink)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+    .nav-links { display:flex; gap:26px; align-items:center; font-size:14px; letter-spacing:1px; opacity:.85; }
+    .nav-links a:hover { color:var(--neon); }
+    .cta { pointer-events:auto; padding:11px 26px; border-radius:40px; font-weight:800; letter-spacing:2px; font-size:14px;
+      color:#04121a; background:linear-gradient(90deg,var(--neon),#59ffd0); box-shadow:0 0 26px rgba(23,224,255,.5); transition:transform .12s; }
+    .cta:hover { transform:scale(1.05); }
+    .ghost { padding:11px 24px; border-radius:40px; border:1px solid rgba(23,224,255,.5); font-weight:700; letter-spacing:2px; font-size:14px; color:#cfe8ff; transition:.15s; }
+    .ghost:hover { background:rgba(23,224,255,.15); }
+
+    /* hero */
+    header { padding:90px 0 70px; text-align:center; }
+    .tag { display:inline-block; font-size:12px; letter-spacing:4px; padding:8px 18px; border-radius:30px;
+      border:1px solid rgba(23,224,255,.4); color:#bfe9ff; margin-bottom:26px; }
+    h1 { font-size:clamp(52px,11vw,132px); font-weight:900; line-height:.9; letter-spacing:-2px;
+      background:linear-gradient(100deg,var(--neon) 0%,#7ab8ff 30%,var(--violet) 60%,var(--pink) 100%);
+      background-size:250% 100%; -webkit-background-clip:text; background-clip:text; color:transparent;
+      filter:drop-shadow(0 0 40px rgba(90,140,255,.45)); animation:sweep 6s linear infinite; }
+    @keyframes sweep { to { background-position:250% 0; } }
+    .sub { font-size:clamp(15px,2vw,20px); opacity:.85; margin:22px auto 0; max-width:640px; line-height:1.6; }
+    .hero-btns { display:flex; gap:16px; justify-content:center; flex-wrap:wrap; margin-top:38px; }
+    .big { padding:18px 46px; font-size:18px; border-radius:44px; }
+    .note { margin-top:18px; font-size:13px; letter-spacing:1px; opacity:.6; }
+
+    /* stat strip */
+    .strip { display:flex; gap:14px; justify-content:center; flex-wrap:wrap; margin-top:56px; }
+    .pill { padding:10px 18px; border-radius:30px; background:rgba(12,18,32,.6); border:1px solid rgba(255,255,255,.1);
+      font-size:13px; letter-spacing:1px; }
+    .pill b { color:var(--neon); }
+
+    /* sections */
+    section { padding:70px 0; }
+    .h2 { font-size:clamp(28px,5vw,48px); font-weight:900; letter-spacing:-1px; text-align:center; margin-bottom:14px; }
+    .lead { text-align:center; opacity:.7; max-width:600px; margin:0 auto 46px; line-height:1.6; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(240px,1fr)); gap:20px; }
+    .card { background:rgba(10,16,30,.55); border:1px solid rgba(255,255,255,.1); border-radius:18px; padding:26px 24px; transition:.2s; }
+    .card:hover { border-color:rgba(23,224,255,.4); transform:translateY(-4px); }
+    .card .ic { font-size:30px; }
+    .card h3 { margin:14px 0 8px; font-size:19px; letter-spacing:.5px; }
+    .card p { opacity:.72; font-size:14px; line-height:1.6; }
+
+    /* power-ups */
+    .pw { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:14px; }
+    .pw div { text-align:center; padding:20px 12px; border-radius:14px; border:1px solid rgba(255,255,255,.1); background:rgba(10,16,30,.5); }
+    .pw .g { font-size:30px; line-height:1; }
+    .pw .n { margin-top:10px; font-weight:800; letter-spacing:2px; font-size:14px; }
+    .pw .d { opacity:.6; font-size:12px; margin-top:4px; }
+
+    /* download */
+    #download .box { max-width:760px; margin:0 auto; text-align:center; background:rgba(10,16,30,.6);
+      border:1px solid rgba(23,224,255,.3); border-radius:24px; padding:48px 30px; box-shadow:0 0 50px rgba(23,224,255,.12); }
+    .dl-btns { display:flex; gap:16px; justify-content:center; flex-wrap:wrap; margin-top:30px; }
+    .store { display:flex; align-items:center; gap:10px; padding:14px 24px; border-radius:14px; background:rgba(255,255,255,.06);
+      border:1px solid rgba(255,255,255,.14); font-size:14px; letter-spacing:1px; transition:.15s; }
+    .store:hover { border-color:var(--neon); }
+    .store small { display:block; opacity:.6; font-size:11px; letter-spacing:1px; }
+
+    footer { padding:40px 0 60px; text-align:center; opacity:.5; font-size:13px; letter-spacing:1px; border-top:1px solid rgba(255,255,255,.06); }
+  </style>
+</head>
+<body>
+  <div class="bg"></div>
+
+  <nav>
+    <div class="wrap">
+      <a class="logo" href="#top"><img src="./icon.svg" alt="" /> <b>OVERDRIVE</b></a>
+      <div class="nav-links">
+        <a href="#features">Features</a>
+        <a href="#powerups">Power-ups</a>
+        <a href="#download">Download</a>
+        <a class="cta" href="./index.html">PLAY FREE</a>
+      </div>
+    </div>
+  </nav>
+
+  <header id="top">
+    <div class="wrap">
+      <span class="tag">NEON POWER RACING</span>
+      <h1>OVERDRIVE</h1>
+      <p class="sub">An arcade racer with power-up combat, a career ladder of rival showdowns, and live online multiplayer. Plays instantly in your browser — no download required.</p>
+      <div class="hero-btns">
+        <a class="cta big" href="./index.html">▶ PLAY NOW</a>
+        <a class="ghost big" id="installBtn" href="#download">⬇ INSTALL APP</a>
+      </div>
+      <p class="note">Free · Works on desktop &amp; mobile · Installable as an app</p>
+
+      <div class="strip">
+        <span class="pill"><b>8</b> cars across classes D–S</span>
+        <span class="pill"><b>7</b> power-ups</span>
+        <span class="pill"><b>7</b> career events</span>
+        <span class="pill"><b>Live</b> online multiplayer</span>
+      </div>
+    </div>
+  </header>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="h2">What's inside</div>
+      <p class="lead">Race, wreck, and outsmart the pack. Grab power-ups, chain hits, and climb the career.</p>
+      <div class="grid">
+        <div class="card"><div class="ic">⚡</div><h3>Power-up combat</h3><p>Fire homing shots, shock cars ahead, drop traps, shield up, and boost — the pack is a war zone.</p></div>
+        <div class="card"><div class="ic">🏆</div><h3>Career ladder</h3><p>Seven events, each with a named boss rival and a board of demands. Earn fans to unlock the next.</p></div>
+        <div class="card"><div class="ic">🌐</div><h3>Online multiplayer</h3><p>Connect to a room and race real people live — see their cars, bump, and blast them in real time.</p></div>
+        <div class="card"><div class="ic">🚗</div><h3>Distinct cars</h3><p>Eight machines from nimble hatchbacks to S-class hypercars, each with its own handling and look.</p></div>
+        <div class="card"><div class="ic">🪞</div><h3>Full race HUD</h3><p>Rear-view mirror, radar minimap, boost gauge, fans, and event popups — the works.</p></div>
+        <div class="card"><div class="ic">📲</div><h3>Install &amp; play offline</h3><p>Add it to your home screen or desktop. Runs fullscreen, and single-player works offline.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="powerups">
+    <div class="wrap">
+      <div class="h2">The power-ups</div>
+      <p class="lead">Hold up to three. Fire forward, drop behind, or trigger on yourself.</p>
+      <div class="pw">
+        <div><div class="g" style="color:#17e0ff">»</div><div class="n">SURGE</div><div class="d">speed boost</div></div>
+        <div><div class="g" style="color:#ff4141">◉</div><div class="n">SEEKER</div><div class="d">homing shot</div></div>
+        <div><div class="g" style="color:#3b9bff">⚡</div><div class="n">BOLT</div><div class="d">shock ahead</div></div>
+        <div><div class="g" style="color:#9b5bff">◎</div><div class="n">PULSE</div><div class="d">shockwave</div></div>
+        <div><div class="g" style="color:#ff8a1e">◆</div><div class="n">TRAP</div><div class="d">dropped mine</div></div>
+        <div><div class="g" style="color:#2bff9e">⬡</div><div class="n">GUARD</div><div class="d">shield</div></div>
+        <div><div class="g" style="color:#59ffd0">✚</div><div class="n">MEND</div><div class="d">repair</div></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="download">
+    <div class="wrap">
+      <div class="box">
+        <div class="h2" style="margin-bottom:10px">Get OVERDRIVE</div>
+        <p style="opacity:.75; max-width:520px; margin:0 auto; line-height:1.6">
+          Play free right now in your browser, or install it as an app. Store builds are wrapped from the same PWA.
+        </p>
+        <div class="dl-btns">
+          <a class="cta big" href="./index.html">▶ PLAY IN BROWSER</a>
+          <a class="ghost big" id="installBtn2" href="#">⬇ INSTALL APP</a>
+        </div>
+        <div class="dl-btns">
+          <a class="store" id="androidLink" href="#" title="Wrap with PWABuilder, then paste your Play Store link here"><span>🤖</span><span><small>GET IT ON</small>Google Play</span></a>
+          <a class="store" id="msLink" href="#" title="Wrap with PWABuilder, then paste your Microsoft Store link here"><span>⊞</span><span><small>GET IT ON</small>Microsoft Store</span></a>
+        </div>
+        <p class="note" style="margin-top:22px">Store links appear once you publish the wrapped builds (see DEPLOY.md).</p>
+      </div>
+    </div>
+  </section>
+
+  <footer>
+    OVERDRIVE — an original arcade racer. © 2026. Not affiliated with any other game.
+  </footer>
+
+  <script>
+    // PWA install prompt
+    let deferred = null;
+    window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); deferred = e; });
+    function doInstall(ev) {
+      if (ev) ev.preventDefault();
+      if (deferred) { deferred.prompt(); deferred = null; }
+      else { alert('To install: open your browser menu and choose "Install app" / "Add to Home screen". You can also just tap PLAY to run it in the browser.'); }
+    }
+    document.getElementById('installBtn').addEventListener('click', doInstall);
+    document.getElementById('installBtn2').addEventListener('click', doInstall);
+    // register the service worker so the site + game are installable/offline
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
+  </script>
+</body>
+</html>

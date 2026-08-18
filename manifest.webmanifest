@@ -1,0 +1,13 @@
+{
+  "name": "OVERDRIVE",
+  "short_name": "OVERDRIVE",
+  "description": "Neon power-racing — arcade racer with power-up combat and online multiplayer.",
+  "start_url": "./index.html",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#05060c",
+  "theme_color": "#17e0ff",
+  "icons": [
+    { "src": "./icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }
+  ]
+}

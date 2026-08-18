@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OVERDRIVE</title>
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <meta name="theme-color" content="#17e0ff" />
+  <link rel="icon" href="./icon.svg" type="image/svg+xml" />
+  <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}</script>
+  <style>
+    :root { --neon: #17e0ff; }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #05060c; font-family: "Segoe UI", system-ui, sans-serif; color: #fff; }
+    #app { position: fixed; inset: 0; }
+    canvas { display: block; }
+
+    /* ---------- HUD ---------- */
+    #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
+
+    .hud-corner { position: absolute; }
+
+    /* Position (top-left) */
+    #posBox { top: 20px; left: 26px; }
+    #posBox .pos-lbl { font-size: 12px; letter-spacing: 4px; opacity: .7; margin-bottom: -4px; }
+    #posBox .big { font-size: 66px; font-weight: 900; line-height: 0.9; letter-spacing: -3px; text-shadow: 0 0 20px rgba(23,224,255,.6); }
+    #posBox .big small { font-size: 26px; font-weight: 700; opacity: .8; }
+    #posBox .nextat { font-size: 12px; letter-spacing: 3px; opacity: .75; margin-top: 8px; }
+    #posBox .nextat b { color: var(--neon); }
+
+    /* Power-up slots (compact, under position) */
+    #slots { display: flex; gap: 8px; margin-top: 10px; }
+    .slot { width: 50px; height: 50px; border-radius: 11px; background: rgba(10,16,30,.5);
+      border: 2px solid rgba(255,255,255,.14); backdrop-filter: blur(4px);
+      display: flex; align-items: center; justify-content: center; transition: transform .12s; }
+    .slot.filled { border-color: var(--pc, var(--neon)); box-shadow: 0 0 18px var(--pc, var(--neon)); }
+    .slot .icon { font-size: 24px; line-height: 1; }
+    .slot .name { display: none; }
+    .slot.primary { transform: scale(1.14); }
+
+    /* Rear-view mirror (top-centre) — WebGL mirror renders on the canvas behind this frame */
+    #mirrorFrame { top: 14px; left: 34%; width: 32%; height: 12vh; min-height: 74px;
+      border: 2px solid rgba(180,210,255,.35); border-top: none;
+      border-radius: 0 0 16px 16px; box-shadow: inset 0 0 30px rgba(0,0,0,.6), 0 4px 20px rgba(0,0,0,.5);
+      background: linear-gradient(180deg, rgba(120,150,200,.12), transparent 40%); }
+    #boostBar { position: absolute; left: 50%; bottom: -12px; transform: translateX(-50%);
+      display: flex; gap: 4px; }
+    #boostBar i { width: 16px; height: 6px; border-radius: 2px; background: rgba(255,255,255,.18); }
+    #boostBar i.on { background: #17e0ff; box-shadow: 0 0 8px #17e0ff; }
+
+    /* right stats cluster */
+    #rightHud { top: 20px; right: 26px; display: flex; flex-direction: column; align-items: flex-end; gap: 8px; }
+    #mini { width: 174px; height: 174px; }
+    #mini canvas { width: 100%; height: 100%; border-radius: 50%;
+      background: rgba(6,10,20,.5); border: 2px solid rgba(255,255,255,.16); box-shadow: 0 0 16px rgba(0,0,0,.4); }
+    .rstats { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+    .rrow { display: flex; align-items: baseline; gap: 8px; }
+    .rrow .rlbl { font-size: 11px; letter-spacing: 3px; opacity: .6; }
+    .rrow span:not(.rlbl):not(.rsub):not(.heart) { font-size: 30px; font-weight: 800; line-height: 1; text-shadow: 0 0 14px rgba(23,224,255,.5); }
+    .rrow .rsub { font-size: 15px; opacity: .7; }
+    .rrow.fans .heart { color: #ff3b6b; font-size: 18px; }
+    .rrow.fans #fansNum { color: #ff8ab0; }
+
+    /* Health (bottom-left) */
+    #hpWrap { bottom: 28px; left: 34px; width: 240px; }
+    #hpWrap .label { font-size: 11px; letter-spacing: 3px; opacity: .7; margin-bottom: 5px; }
+    #hpBar { height: 9px; border-radius: 5px; background: rgba(255,255,255,.12); overflow: hidden; }
+    #hpFill { height: 100%; width: 100%; background: linear-gradient(90deg,#ff5b6b,#ffd633,#19e8b0); transition: width .15s; }
+
+    /* Event popup (centre) */
+    #eventPop { top: 30%; left: 0; right: 0; text-align: center; font-size: 34px; font-weight: 900;
+      letter-spacing: 2px; color: #bff0ff; text-shadow: 0 0 24px rgba(23,224,255,.8); opacity: 0;
+      transition: opacity .15s; pointer-events: none; }
+    #eventPop.show { animation: evPop 1.2s ease-out; }
+    @keyframes evPop { 0%{ opacity:0; transform: scale(1.5) translateY(10px);} 15%{opacity:1; transform:scale(1);} 75%{opacity:1;} 100%{opacity:0; transform:translateY(-24px);} }
+
+    /* Rival banner (bottom-left) */
+    #rivalBanner { bottom: 92px; left: 34px; padding: 10px 16px; border-radius: 12px; min-width: 200px;
+      background: linear-gradient(90deg, rgba(120,40,140,.55), rgba(20,20,40,.55));
+      border: 1px solid rgba(200,120,255,.4); backdrop-filter: blur(4px); box-shadow: 0 0 18px rgba(160,80,255,.3);
+      animation: rvIn .25s ease-out; }
+    #rivalBanner .rv-name { font-size: 15px; font-weight: 800; letter-spacing: 2px; }
+    #rivalBanner .rv-act { font-size: 12px; letter-spacing: 1px; opacity: .8; margin-top: 2px; }
+    @keyframes rvIn { from{ transform: translateX(-30px); opacity:0;} to{ transform:translateX(0); opacity:1;} }
+
+    /* Race message / countdown */
+    #msg { position: absolute; top: 40%; left: 0; right: 0; text-align: center;
+      font-size: 130px; font-weight: 900; letter-spacing: -3px; text-shadow: 0 0 40px rgba(23,224,255,.7);
+      transition: opacity .3s; transform-origin: 50% 50%; }
+    #msg.pop { animation: msgPop .55s cubic-bezier(.2,.8,.2,1); }
+    @keyframes msgPop { 0%{ transform: scale(2.6); opacity: 0; } 35%{ opacity: 1; } 70%{ transform: scale(1); } 100%{ transform: scale(1); opacity: 1; } }
+
+    /* Weather chip (below the mirror) */
+    #wxHud { top: calc(14px + 12vh + 14px); left: 50%; transform: translateX(-50%); font-size: 12px; letter-spacing: 3px;
+      opacity: .82; padding: 6px 16px; border-radius: 30px; background: rgba(10,16,30,.42);
+      border: 1px solid rgba(255,255,255,.16); backdrop-filter: blur(4px); }
+
+    /* Prompt hint */
+    #hint { bottom: 30px; left: 50%; transform: translateX(-50%); font-size: 13px;
+      letter-spacing: 2px; opacity: .55; text-align: center; }
+
+    /* ---------- Overlays ---------- */
+    .overlay { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; text-align: center; }
+    #end { background: radial-gradient(circle at 50% 40%, rgba(12,20,40,.80), rgba(3,4,8,.96)); backdrop-filter: blur(6px); }
+    .hidden { display: none !important; }
+
+    /* Cinematic title screen — the live 3D flythrough shows through */
+    #menu { justify-content: flex-end; padding-bottom: 8vh; overflow: hidden;
+      background: linear-gradient(180deg, rgba(3,4,8,.55) 0%, rgba(3,4,8,0) 22%, rgba(3,4,8,0) 52%, rgba(4,6,12,.72) 82%, rgba(4,6,12,.96) 100%); }
+    .menu-top { position: absolute; top: 24px; left: 0; right: 0; display: flex; justify-content: space-between;
+      align-items: center; padding: 0 34px; animation: fadeUp 1s .3s both; }
+    .brand { font-size: 15px; letter-spacing: 6px; font-weight: 800; color: #cfe6ff; text-shadow: 0 0 14px rgba(23,224,255,.6); }
+    .brand span { color: var(--neon); }
+    .chips { display: flex; gap: 10px; }
+    .chip { font-size: 12px; letter-spacing: 2px; padding: 7px 14px; border-radius: 30px;
+      background: rgba(10,16,30,.5); border: 1px solid rgba(255,255,255,.16); backdrop-filter: blur(4px); }
+    #wxChip { color: #bfe9ff; border-color: rgba(23,224,255,.45); box-shadow: 0 0 16px rgba(23,224,255,.25); }
+
+    .streaks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+    .streaks i { position: absolute; height: 2px; width: 42vw; left: -42vw; opacity: 0;
+      background: linear-gradient(90deg, transparent, var(--sc,#17e0ff), transparent);
+      filter: blur(1px); animation: streak 7s linear infinite; }
+    .streaks i:nth-child(1){ top: 30%; --sc:#17e0ff; animation-delay: 0s; }
+    .streaks i:nth-child(2){ top: 58%; --sc:#ff3bd0; animation-delay: 2.4s; }
+    .streaks i:nth-child(3){ top: 73%; --sc:#9b5bff; animation-delay: 4.6s; }
+    @keyframes streak { 0%{ left:-42vw; opacity:0; } 12%{ opacity:.55; } 60%{ opacity:.32; } 100%{ left:120vw; opacity:0; } }
+
+    .menu-hero { position: relative; z-index: 2; }
+    .title { font-size: clamp(56px, 12vw, 152px); font-weight: 900; letter-spacing: clamp(6px,1.4vw,18px); line-height: .9;
+      background: linear-gradient(100deg,#17e0ff 0%,#7ab8ff 25%,#a56bff 50%,#ff4fd8 75%,#17e0ff 100%);
+      background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+      filter: drop-shadow(0 0 34px rgba(90,140,255,.55));
+      animation: sweep 6s linear infinite, titleIn 1.2s cubic-bezier(.2,.9,.2,1) both; }
+    @keyframes sweep { to { background-position: 300% 0; } }
+    @keyframes titleIn { from { opacity:0; transform: translateY(24px) scale(.94); letter-spacing: 44px; filter: blur(7px); } }
+    .sub { font-size: clamp(11px,1.4vw,16px); letter-spacing: 6px; margin-top: 12px; color: #dfeaff;
+      animation: fadeUp 1.2s .5s both; }
+    @keyframes fadeUp { from{ opacity:0; transform: translateY(14px);} to{ opacity:.82; transform: translateY(0);} }
+    .btn { pointer-events: auto; margin-top: 34px; padding: 17px 62px; font-size: 21px; font-weight: 900;
+      letter-spacing: 4px; border: none; border-radius: 44px; cursor: pointer; color: #04121a;
+      background: linear-gradient(90deg,#17e0ff,#59ffd0); transition: transform .12s;
+      animation: btnPulse 2.2s ease-in-out infinite, fadeUp 1s .8s both; }
+    .btn:hover { transform: scale(1.06); }
+    @keyframes btnPulse { 0%,100%{ box-shadow: 0 0 26px rgba(23,224,255,.5);} 50%{ box-shadow: 0 0 48px rgba(23,224,255,.95);} }
+    .controls { margin-top: 32px; font-size: 13px; letter-spacing: 1px; opacity: .72; line-height: 2; max-width: 620px;
+      animation: fadeUp 1s 1s both; }
+    .controls b { color: var(--neon); letter-spacing: 2px; }
+
+    /* Career hub */
+    #career { justify-content: flex-start; padding-top: 4vh;
+      background: linear-gradient(180deg, rgba(4,6,12,.92), rgba(6,10,20,.86)); backdrop-filter: blur(6px); }
+    .career-top { width: min(1000px,94vw); display: flex; justify-content: space-between; align-items: center; margin-bottom: 22px; }
+    .career-top .brand { font-size: 22px; }
+    .career-fans { font-size: 15px; letter-spacing: 2px; opacity: .85; }
+    .career-fans b { color: #ff8ab0; font-size: 22px; margin: 0 4px; }
+    .career-fans .heart { color: #ff3b6b; }
+    .career-body { width: min(1000px,94vw); display: grid; grid-template-columns: 1fr 1.1fr; gap: 22px; }
+    @media (max-width: 720px){ .career-body{ grid-template-columns: 1fr; } }
+    .event-list { display: flex; flex-direction: column; gap: 10px; max-height: 62vh; overflow-y: auto; padding-right: 6px; }
+    .event-card { pointer-events: auto; text-align: left; padding: 14px 16px; border-radius: 14px; cursor: pointer;
+      background: rgba(12,18,32,.6); border: 1px solid rgba(255,255,255,.12); transition: border-color .15s, transform .1s; }
+    .event-card:hover { transform: translateX(4px); }
+    .event-card.sel { border-color: var(--neon); box-shadow: 0 0 18px rgba(23,224,255,.3); }
+    .event-card.locked { opacity: .5; cursor: not-allowed; }
+    .event-card.done { border-color: rgba(89,255,208,.5); }
+    .event-card .ev-name { font-size: 18px; font-weight: 800; letter-spacing: 1px; }
+    .event-card .ev-sub { font-size: 12px; letter-spacing: 1px; opacity: .7; margin-top: 3px; }
+    .event-card .ev-sub .ok { color: #59ffd0; }
+    .event-card .ev-sub .lock { color: #ff7a7a; }
+
+    .demands { background: rgba(10,16,30,.55); border: 1px solid rgba(255,255,255,.14); border-radius: 16px;
+      padding: 20px 22px; align-self: start; }
+    .demands .d-title { font-size: 15px; letter-spacing: 2px; color: #59d0ff; margin-bottom: 4px; }
+    .demands .d-name { font-size: 28px; font-weight: 900; letter-spacing: 2px; margin-bottom: 2px; }
+    .demands .d-boss { font-size: 13px; letter-spacing: 2px; opacity: .8; margin-bottom: 16px; }
+    .demands .d-boss b { color: #ff6b9b; }
+    .obj-row { margin-bottom: 14px; }
+    .obj-row .obj-head { display: flex; justify-content: space-between; font-size: 13px; letter-spacing: .5px; margin-bottom: 5px; }
+    .obj-row .obj-head .done { color: #59ffd0; }
+    .obj-row .obj-head .rew { color: #ff8ab0; }
+    .obj-bar { height: 8px; border-radius: 5px; background: rgba(255,255,255,.12); overflow: hidden; }
+    .obj-fill { height: 100%; border-radius: 5px; background: linear-gradient(90deg,#9b5bff,#ff4fd8); transition: width .3s; }
+    .obj-fill.complete { background: linear-gradient(90deg,#19e8b0,#59ffd0); }
+    .demands .btn { margin-top: 8px; width: 100%; }
+
+    /* menu / online / pause buttons */
+    .menu-btns { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; }
+    .btn.btn2 { background: rgba(12,20,36,.7); color: #cfe8ff; border: 1px solid rgba(23,224,255,.5);
+      box-shadow: 0 0 20px rgba(23,224,255,.25); animation: fadeUp 1s .9s both; }
+    .btn.btn2:hover { background: rgba(23,224,255,.2); }
+
+    #online .online-card { position: relative; z-index: 2; width: min(460px,92vw); margin-top: 24px;
+      background: rgba(8,12,22,.6); border: 1px solid rgba(255,255,255,.14); border-radius: 18px;
+      padding: 24px 26px; backdrop-filter: blur(8px); display: flex; flex-direction: column; gap: 8px; }
+    #online label { font-size: 11px; letter-spacing: 3px; opacity: .65; margin-top: 8px; }
+    #online input { pointer-events: auto; padding: 12px 14px; font-size: 16px; border-radius: 10px;
+      border: 1px solid rgba(255,255,255,.2); background: rgba(0,0,0,.35); color: #fff; letter-spacing: 1px; }
+    #online input:focus { outline: none; border-color: var(--neon); box-shadow: 0 0 12px rgba(23,224,255,.4); }
+    .net-status { font-size: 12px; letter-spacing: 1px; color: #8fd0ff; min-height: 18px; margin-top: 10px; }
+    .online-btns { display: flex; gap: 12px; justify-content: flex-end; margin-top: 12px; }
+    .online-btns .btn { margin: 0; padding: 13px 30px; font-size: 16px; animation: none; }
+    .online-hint { position: relative; z-index: 2; margin-top: 20px; font-size: 12px; letter-spacing: 1px;
+      opacity: .6; max-width: 520px; line-height: 1.7; }
+    .online-hint b { color: var(--neon); }
+    #pause { background: rgba(3,4,8,.7); backdrop-filter: blur(6px); }
+
+    /* Garage / car select */
+    #garage { justify-content: flex-end; padding-bottom: 6vh;
+      background: linear-gradient(180deg, rgba(3,4,8,.5) 0%, rgba(3,4,8,0) 30%, rgba(4,6,12,.7) 80%, rgba(4,6,12,.95) 100%); }
+    .garage-card { position: relative; z-index: 2; width: min(560px, 92vw);
+      background: rgba(8,12,22,.55); border: 1px solid rgba(255,255,255,.14); border-radius: 20px;
+      padding: 22px 26px; backdrop-filter: blur(8px); box-shadow: 0 10px 50px rgba(0,0,0,.5);
+      animation: fadeUp .5s both; }
+    .gc-top { display: flex; align-items: center; gap: 14px; justify-content: center; margin-bottom: 18px; }
+    .cls { font-size: 20px; font-weight: 900; width: 44px; height: 44px; line-height: 44px; border-radius: 12px;
+      background: linear-gradient(135deg,#17e0ff,#a56bff); color: #04121a; box-shadow: 0 0 20px rgba(23,224,255,.6); }
+    .cname { font-size: clamp(24px,4vw,36px); font-weight: 900; letter-spacing: 3px; }
+    .stats { display: grid; gap: 9px; margin-bottom: 20px; }
+    .stats .handling { font-size: 14px; font-weight: 800; letter-spacing: 3px; color: #59ffd0;
+      text-shadow: 0 0 12px rgba(89,255,208,.5); margin-bottom: 4px; }
+    .stat-row { display: grid; grid-template-columns: 96px 1fr; align-items: center; gap: 12px; }
+    .stat-row .lbl { font-size: 11px; letter-spacing: 2px; opacity: .7; text-align: right; }
+    .stat-bar { height: 8px; border-radius: 5px; background: rgba(255,255,255,.12); overflow: hidden; }
+    .stat-fill { height: 100%; border-radius: 5px; background: linear-gradient(90deg,#17e0ff,#59ffd0); transition: width .25s; }
+    .gc-controls { display: flex; align-items: center; justify-content: center; gap: 18px; }
+    .arrow { pointer-events: auto; width: 54px; height: 54px; border-radius: 50%; border: 1px solid rgba(255,255,255,.2);
+      background: rgba(10,16,30,.5); color: #fff; font-size: 26px; cursor: pointer; transition: transform .1s, background .2s; }
+    .arrow:hover { background: rgba(23,224,255,.25); transform: scale(1.08); }
+    .btn.race { margin: 0; animation: none; }
+    .gc-hint { text-align: center; margin-top: 14px; font-size: 12px; letter-spacing: 2px; opacity: .55; }
+
+    .res-career { margin: 20px auto 6px; width: min(440px,92vw); text-align: left;
+      background: rgba(10,16,30,.55); border: 1px solid rgba(255,255,255,.14); border-radius: 14px; padding: 16px 20px; }
+    .res-career .rc-title { font-size: 14px; letter-spacing: 2px; color: #59d0ff; margin-bottom: 10px; }
+    .res-obj { font-size: 15px; letter-spacing: .5px; opacity: .7; margin: 6px 0; }
+    .res-obj.done { opacity: 1; color: #cfeaff; }
+    .res-obj b { color: #ff8ab0; }
+    .res-career .rc-fans { margin-top: 12px; font-size: 15px; font-weight: 800; letter-spacing: 1px; color: #ffd18a; }
+
+    #results { margin-top: 20px; font-size: 20px; line-height: 1.9; letter-spacing: 1px; }
+    #results .me { color: var(--neon); font-weight: 800; }
+    #loading { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center;
+      background: #05060c; font-size: 15px; letter-spacing: 6px; color: #17e0ff; }
+  </style>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+      "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="app"></div>
+
+  <div id="loading">LOADING&nbsp;OVERDRIVE…</div>
+
+  <!-- HUD (Blur-style) -->
+  <div id="hud" class="hidden">
+    <!-- top-left: position + power-ups + next -->
+    <div id="posBox" class="hud-corner">
+      <div class="pos-lbl">POSITION</div>
+      <div class="big"><span id="posNum">1</span><small>/<span id="fieldNum">6</span></small></div>
+      <div id="slots"></div>
+      <div class="nextat">NEXT AT <b id="nextAt">—</b></div>
+    </div>
+
+    <!-- top-center: rear-view mirror + boost segments -->
+    <div id="mirrorFrame" class="hud-corner">
+      <div id="boostBar"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    </div>
+    <div id="wxHud" class="hud-corner">◇ CLEAR</div>
+
+    <!-- top-right: minimap + laps + speed + fans -->
+    <div id="rightHud" class="hud-corner">
+      <div id="mini"><canvas id="miniCanvas" width="190" height="190"></canvas></div>
+      <div class="rstats">
+        <div class="rrow"><span class="rlbl">LAP</span><span id="lapNum">1</span><span class="rsub">/<span id="lapTot">3</span></span></div>
+        <div class="rrow"><span class="rlbl">KM/H</span><span id="speedNum">0</span></div>
+        <div class="rrow fans"><span class="heart">❤</span><span id="fansNum">0</span></div>
+      </div>
+    </div>
+
+    <!-- integrity -->
+    <div id="hpWrap" class="hud-corner">
+      <div class="label">INTEGRITY</div>
+      <div id="hpBar"><div id="hpFill"></div></div>
+    </div>
+
+    <!-- centre event popup + rival banner -->
+    <div id="eventPop" class="hud-corner"></div>
+    <div id="rivalBanner" class="hud-corner hidden">
+      <div class="rv-name" id="rvName"></div>
+      <div class="rv-act" id="rvAct"></div>
+    </div>
+
+    <div id="msg"></div>
+    <div id="hint" class="hud-corner">SHIFT fire &nbsp;·&nbsp; SPACE drift &nbsp;·&nbsp; C camera &nbsp;·&nbsp; M mute</div>
+  </div>
+
+  <!-- Start menu (cinematic) -->
+  <div id="menu" class="overlay hidden">
+    <div class="menu-top">
+      <div class="brand"><span>◤</span> OVERDRIVE</div>
+      <div class="chips">
+        <span class="chip" id="wxChip">◇ CLEAR</span>
+        <span class="chip">NEON CITY GP · 3 LAPS</span>
+      </div>
+    </div>
+    <div class="streaks"><i></i><i></i><i></i></div>
+    <div class="menu-hero">
+      <div class="title">OVERDRIVE</div>
+      <div class="sub">NEON CIRCUIT · POWER RACING</div>
+      <div class="menu-btns">
+        <button class="btn" id="careerBtn">CAREER</button>
+        <button class="btn btn2" id="startBtn">QUICK RACE</button>
+        <button class="btn btn2" id="onlineBtn">PLAY ONLINE</button>
+      </div>
+      <div class="controls">
+        <b>W / ↑</b> throttle &nbsp; <b>S / ↓</b> brake &nbsp; <b>A D</b> steer &nbsp; <b>SPACE</b> drift &nbsp; <b>SHIFT</b> fire &nbsp; <b>C</b> camera<br>
+        Grab glowing pads for power-ups. Hold up to 3. First to finish 3 laps wins.
+      </div>
+    </div>
+  </div>
+
+  <!-- Garage / car select -->
+  <div id="garage" class="overlay hidden">
+    <div class="menu-top">
+      <div class="brand"><span>◤</span> SELECT CAR</div>
+      <div class="chips"><span class="chip" id="garageWx">⚡ STORM</span></div>
+    </div>
+    <div class="garage-card">
+      <div class="gc-top">
+        <span class="cls" id="carClass">A</span>
+        <span class="cname" id="carName">FALCON S</span>
+      </div>
+      <div class="stats" id="carStats"></div>
+      <div class="gc-controls">
+        <button class="arrow" id="carPrev">‹</button>
+        <button class="btn race" id="carRace">RACE</button>
+        <button class="arrow" id="carNext">›</button>
+      </div>
+      <div class="gc-hint">◀ ▶ browse the roster · pick your machine</div>
+    </div>
+  </div>
+
+  <!-- Career hub -->
+  <div id="career" class="overlay hidden">
+    <div class="career-top">
+      <div class="brand"><span>◤</span> CAREER</div>
+      <div class="career-fans">TOTAL FANS <b id="careerFans">0</b> <span class="heart">❤</span></div>
+    </div>
+    <div class="career-body">
+      <div class="event-list" id="eventList"></div>
+      <div class="demands" id="demands"></div>
+    </div>
+    <button class="btn btn2" id="careerBackBtn" style="margin-top:18px">BACK</button>
+  </div>
+
+  <!-- Online connect -->
+  <div id="online" class="overlay hidden">
+    <div class="title" style="font-size:clamp(40px,8vw,96px)">PLAY ONLINE</div>
+    <div class="online-card">
+      <label>YOUR NAME</label>
+      <input id="playerName" maxlength="16" placeholder="YOU" autocomplete="off" />
+      <label>SERVER ADDRESS</label>
+      <input id="serverUrl" placeholder="ws://localhost:8080" autocomplete="off" />
+      <div class="net-status" id="netStatus">not connected</div>
+      <div class="online-btns">
+        <button class="btn btn2" id="onlineBackBtn">BACK</button>
+        <button class="btn" id="connectBtn">CONNECT</button>
+      </div>
+    </div>
+    <div class="online-hint">Run the server in <b>/server</b> (<b>npm i &amp;&amp; npm start</b>), or paste your deployed server URL. Everyone who connects to the same server races together.</div>
+  </div>
+
+  <!-- Pause -->
+  <div id="pause" class="overlay hidden">
+    <div class="title" style="font-size:clamp(40px,8vw,90px)">PAUSED</div>
+    <div class="menu-btns" style="margin-top:30px">
+      <button class="btn" id="resumeBtn">RESUME</button>
+      <button class="btn btn2" id="quitBtn">QUIT TO MENU</button>
+    </div>
+  </div>
+
+  <!-- Results -->
+  <div id="end" class="overlay hidden">
+    <div class="title" id="endTitle">FINISH</div>
+    <div id="results"></div>
+    <button class="btn" id="againBtn">RACE AGAIN</button>
+  </div>
+
+  <script type="module" src="./src/game.js"></script>
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+  "name": "overdrive-server",
+  "version": "1.0.0",
+  "description": "Realtime multiplayer relay server for OVERDRIVE",
+  "type": "commonjs",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "dependencies": {
+    "ws": "^8.16.0"
+  }
+}
