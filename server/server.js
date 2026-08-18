@@ -1,13 +1,11 @@
-// OVERDRIVE — realtime multiplayer relay server (WebSocket).
-// Each client is authoritative over its own car; the server relays state,
-// power-up fires, and join/leave to everyone else in the same room.
+// OVERDRIVE — realtime multiplayer relay server with rooms, passwords, a host,
+// and host-controlled race start. Each client is authoritative over its own car;
+// the server relays lobby state, car choices, the start signal, positions and fires.
 const http = require('http');
 const { WebSocketServer } = require('ws');
 
 const PORT = process.env.PORT || 8080;
 
-// A tiny HTTP server so hosts (Render/Railway/Fly) get a health check + can
-// share the port; the WebSocket upgrades on the same server.
 const server = http.createServer((req, res) => {
   res.writeHead(200, { 'Content-Type': 'text/plain' });
   res.end('OVERDRIVE multiplayer server is running.\n');
@@ -16,9 +14,11 @@ const server = http.createServer((req, res) => {
 const wss = new WebSocketServer({ server });
 
 let nextId = 1;
-const meta = new Map();   // ws -> { id, room, carIndex, name }
+const meta = new Map();   // ws  -> { id, room, name, carIndex }
+const rooms = new Map();  // code -> { password, hostId, started }
 
-function roomPeers(room, except) {
+function sendTo(ws, o) { if (ws.readyState === 1) ws.send(JSON.stringify(o)); }
+function peers(room, except) {
   const out = [];
   for (const ws of wss.clients) {
     const m = meta.get(ws);
@@ -26,46 +26,74 @@ function roomPeers(room, except) {
   }
   return out;
 }
+function broadcast(room, o, except) { const s = JSON.stringify(o); for (const ws of peers(room, except)) ws.send(s); }
 
-function sendTo(ws, obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); }
-function broadcast(room, except, obj) {
-  const s = JSON.stringify(obj);
-  for (const ws of roomPeers(room, except)) ws.send(s);
+function roster(room) {
+  const r = rooms.get(room), list = [];
+  for (const ws of wss.clients) {
+    const m = meta.get(ws);
+    if (m && m.room === room) list.push({ id: m.id, name: m.name, carIndex: m.carIndex, host: !!(r && r.hostId === m.id) });
+  }
+  return list;
+}
+function sendLobby(room) {
+  const r = rooms.get(room); if (!r) return;
+  const list = roster(room);
+  for (const ws of wss.clients) {
+    const m = meta.get(ws);
+    if (m && m.room === room) sendTo(ws, { type: 'lobby', code: room, started: r.started, players: list, youHost: r.hostId === m.id });
+  }
+}
+function genCode() {
+  const c = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  let s = ''; for (let i = 0; i < 5; i++) s += c[Math.floor(Math.random() * c.length)];
+  return rooms.has(s) ? genCode() : s;
 }
 
 wss.on('connection', (ws) => {
   const id = nextId++;
-  meta.set(ws, { id, room: 'lobby', carIndex: 0, name: 'Player' });
+  meta.set(ws, { id, room: null, name: 'Player', carIndex: 0 });
   sendTo(ws, { type: 'welcome', id });
 
   ws.on('message', (data) => {
     let m; try { m = JSON.parse(data); } catch { return; }
-    const c = meta.get(ws);
-    if (!c) return;
+    const c = meta.get(ws); if (!c) return;
 
     switch (m.type) {
+      case 'create': {
+        let code = (m.room || '').trim().toUpperCase().slice(0, 8) || genCode();
+        if (rooms.has(code)) { sendTo(ws, { type: 'joinError', reason: 'Room code already taken — pick another.' }); return; }
+        rooms.set(code, { password: String(m.password || ''), hostId: id, started: false });
+        c.room = code; c.name = String(m.name || ('P' + id)).slice(0, 16); c.carIndex = m.carIndex | 0;
+        sendTo(ws, { type: 'joined', code, youHost: true });
+        sendLobby(code);
+        break;
+      }
       case 'join': {
-        c.room = (m.room || 'lobby').slice(0, 24);
+        const code = (m.room || '').trim().toUpperCase();
+        const r = rooms.get(code);
+        if (!r) { sendTo(ws, { type: 'joinError', reason: 'Room not found — check the code.' }); return; }
+        if (r.password && r.password !== String(m.password || '')) { sendTo(ws, { type: 'joinError', reason: 'Wrong password.' }); return; }
+        if (r.started) { sendTo(ws, { type: 'joinError', reason: 'That race has already started.' }); return; }
+        c.room = code; c.name = String(m.name || ('P' + id)).slice(0, 16); c.carIndex = m.carIndex | 0;
+        sendTo(ws, { type: 'joined', code, youHost: false });
+        sendLobby(code);
+        break;
+      }
+      case 'car':
         c.carIndex = m.carIndex | 0;
-        c.name = String(m.name || ('P' + id)).slice(0, 16);
-        // hand the newcomer the current roster of the room
-        const roster = roomPeers(c.room, ws).map((w) => {
-          const mm = meta.get(w);
-          return { id: mm.id, carIndex: mm.carIndex, name: mm.name };
-        });
-        sendTo(ws, { type: 'roster', players: roster });
-        broadcast(c.room, ws, { type: 'join', id: c.id, carIndex: c.carIndex, name: c.name });
+        if (c.room) sendLobby(c.room);
+        break;
+      case 'start': {
+        const r = rooms.get(c.room);
+        if (r && r.hostId === c.id) { r.started = true; broadcast(c.room, { type: 'start' }, null); }
         break;
       }
       case 'state':
-        // relay this car's transform to the room (unreliable-ish, high freq)
-        broadcast(c.room, ws, { type: 'state', id: c.id, s: m.s });
+        if (c.room) broadcast(c.room, { type: 'state', id: c.id, s: m.s }, ws);
         break;
       case 'fire':
-        broadcast(c.room, ws, { type: 'fire', id: c.id, key: m.key });
-        break;
-      case 'ping':
-        sendTo(ws, { type: 'pong', t: m.t });
+        if (c.room) broadcast(c.room, { type: 'fire', id: c.id, key: m.key }, ws);
         break;
     }
   });
@@ -73,7 +101,15 @@ wss.on('connection', (ws) => {
   ws.on('close', () => {
     const c = meta.get(ws);
     meta.delete(ws);
-    if (c) broadcast(c.room, null, { type: 'leave', id: c.id });
+    if (c && c.room) {
+      broadcast(c.room, { type: 'leave', id: c.id }, null);
+      const r = rooms.get(c.room);
+      if (r) {
+        const remaining = peers(c.room, null);
+        if (remaining.length === 0) rooms.delete(c.room);
+        else { if (r.hostId === c.id) r.hostId = meta.get(remaining[0]).id; sendLobby(c.room); }
+      }
+    }
   });
 });
 

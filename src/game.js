@@ -14,7 +14,7 @@ import { Audio } from './audio.js';
 import { CARS, statBars } from './cars.js';
 import { Net } from './net.js';
 import { CAREER_EVENTS, CareerState, evalObjective, objProgress } from './career.js';
-import { keys, consumePress } from './input.js';
+import { keys, consumePress, touchSet, touchTap } from './input.js';
 
 const TOTAL_LAPS = 3;
 const FIELD = 6;                          // racers per race
@@ -95,7 +95,9 @@ class Game {
     this.menuT = 0;
     this._resetGrid();
 
+    this.isMobile = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
     this._wireUI();
+    this._wireTouch();
     window.addEventListener('resize', () => this._resize());
     window.__game = this;
 
@@ -107,7 +109,8 @@ class Game {
 
   _initRenderer() {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+    const touch = ('ontouchstart' in window) || navigator.maxTouchPoints > 0;
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, touch ? 1.5 : 2));
     this.renderer.setSize(innerWidth, innerHeight);
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -188,11 +191,60 @@ class Game {
 
   // ---- multiplayer ----------------------------------------------------
   _wireNet() {
-    this.net.onStatus = (txt) => { const el = document.getElementById('netStatus'); if (el) el.textContent = txt; };
-    this.net.onJoin = (id, carIndex, name) => this._createRemote(id, carIndex, name);
-    this.net.onLeave = (id) => this._removeRemote(id);
+    this.net.onJoined = (code, youHost) => this._enterLobby(code, youHost);
+    this.net.onJoinError = (reason) => { const el = document.getElementById('netStatus'); if (el) el.textContent = reason; this.net.close(); };
+    this.net.onLobby = (data) => this._renderLobby(data);
+    this.net.onStart = () => this._beginOnlineRace();
     this.net.onState = (id, s) => { const v = this.remotes.get(id); if (v) v.setNetTarget(s); };
     this.net.onFire = (id, key) => { const v = this.remotes.get(id); if (v) this.power.fire(v, key, this.racers); };
+    this.net.onLeave = (id) => this._removeRemote(id);
+  }
+
+  // ---- lobby ----------------------------------------------------------
+  _enterLobby(code, youHost) {
+    this._lobbyCode = code;
+    this._isHost = youHost;
+    document.getElementById('online').classList.add('hidden');
+    document.getElementById('lobby').classList.remove('hidden');
+    document.getElementById('lobbyCode').textContent = code;
+    document.getElementById('lobbyCarName').textContent = CARS[this.selIndex].name;
+  }
+
+  _renderLobby(data) {
+    if (document.getElementById('lobby').classList.contains('hidden')) return;
+    this._lobbyPlayers = data.players || [];
+    this._isHost = data.youHost;
+    document.getElementById('lobbyCode').textContent = data.code;
+    const rows = this._lobbyPlayers.map((p) => {
+      const c = CARS[((p.carIndex % CARS.length) + CARS.length) % CARS.length];
+      const col = '#' + c.glow.toString(16).padStart(6, '0');
+      return `<div class="lp"><span class="dot" style="color:${col}"></span>
+        <span class="nm">${p.host ? '<span class="crown">★ </span>' : ''}${p.name}${p.id === this.net.id ? ' (you)' : ''}</span>
+        <span class="car">${c.name}</span></div>`;
+    }).join('');
+    document.getElementById('lobbyPlayers').innerHTML = rows;
+    // host sees START; others see the waiting note
+    document.getElementById('lobbyStartBtn').style.display = data.youHost ? '' : 'none';
+    document.getElementById('lobbyWait').style.display = data.youHost ? 'none' : '';
+  }
+
+  _leaveLobby() {
+    this.net.close();
+    this.online = false;
+    for (const id of [...this.remotes.keys()]) this._removeRemote(id);
+    document.getElementById('lobby').classList.add('hidden');
+    document.getElementById('menu').classList.remove('hidden');
+  }
+
+  _beginOnlineRace() {
+    document.getElementById('lobby').classList.add('hidden');
+    // build remote cars from the lobby roster (everyone except me)
+    for (const id of [...this.remotes.keys()]) this._removeRemote(id);
+    for (const p of (this._lobbyPlayers || [])) {
+      if (p.id !== this.net.id) this._createRemote(p.id, p.carIndex, p.name);
+    }
+    this.online = true;
+    this._startRace();
   }
 
   _createRemote(id, carIndex, name) {
@@ -218,23 +270,50 @@ class Game {
     document.getElementById('menu').classList.add('hidden');
     document.getElementById('online').classList.remove('hidden');
     const inp = document.getElementById('serverUrl');
-    if (inp && !inp.value) inp.value = (location.protocol === 'https:' ? 'wss://' : 'ws://') + 'localhost:8080';
+    // deployed site → your Render server; local dev (http) → localhost
+    if (inp && !inp.value) inp.value = (location.protocol === 'https:' ? 'wss://override-vlrm.onrender.com' : 'ws://localhost:8080');
+    // players never see the address; add ?dev to the URL to reveal/change it
+    const row = document.getElementById('serverRow');
+    if (row) row.style.display = location.search.includes('dev') ? 'block' : 'none';
   }
 
-  async _connectOnline() {
+  async _startOnline(mode) {
     this.audio.resume();
+    if (this._connecting) return;
     const url = document.getElementById('serverUrl').value.trim();
     const name = (document.getElementById('playerName').value.trim() || 'YOU').slice(0, 16);
-    document.getElementById('netStatus').textContent = 'CONNECTING…';
-    try {
-      await this.net.connect(url, this.selIndex, name);
-      this.net._name = name;
-      this.online = true; this.careerMode = false; this.totalLaps = TOTAL_LAPS;
-      document.getElementById('online').classList.add('hidden');
-      this._openGarage();
-    } catch (e) {
-      document.getElementById('netStatus').textContent = 'COULD NOT CONNECT — check the server URL & that the server is running.';
+    const room = (document.getElementById('roomCode').value.trim() || '').toUpperCase();
+    const password = document.getElementById('roomPass').value;
+    const status = document.getElementById('netStatus');
+    if (mode === 'join' && !room) { status.textContent = 'Enter a room code to join.'; return; }
+    this.net._name = name;
+    this.careerMode = false; this.totalLaps = TOTAL_LAPS;
+    const cbtn = document.getElementById('createRoomBtn'), jbtn = document.getElementById('joinRoomBtn');
+    this._connecting = true; if (cbtn) cbtn.disabled = true; if (jbtn) jbtn.disabled = true;
+    const attempts = 7;   // covers the free-tier cold start (~40-60s) with auto-retry
+    for (let i = 0; i < attempts; i++) {
+      status.textContent = i === 0 ? (mode === 'create' ? 'CREATING ROOM…' : 'JOINING…')
+        : 'SERVER WAKING UP… please wait (' + (i + 1) + '/' + attempts + ')';
+      try {
+        await this.net.connect(url, { mode, room, password, carIndex: this.selIndex, name });
+        // socket is open — the join result now arrives via onJoined / onJoinError
+        this._connecting = false; if (cbtn) cbtn.disabled = false; if (jbtn) jbtn.disabled = false;
+        return;
+      } catch (e) {
+        if (i < attempts - 1) await new Promise((r) => setTimeout(r, 5000));
+      }
     }
+    status.textContent = 'COULD NOT REACH SERVER. Wait a moment and try again.';
+    this._connecting = false; if (cbtn) cbtn.disabled = false; if (jbtn) jbtn.disabled = false;
+  }
+
+  _lobbyCar(delta) {
+    const n = this.vehicles.length;
+    this.selIndex = (this.selIndex + delta + n) % n;
+    this.player = this.vehicles[this.selIndex];
+    document.getElementById('lobbyCarName').textContent = CARS[this.selIndex].name;
+    this.audio.pickup();
+    if (this.net.connected) this.net.setCar(this.selIndex);
   }
 
   _wireUI() {
@@ -256,13 +335,18 @@ class Game {
       document.getElementById('end').classList.add('hidden');
       (this._afterResults || (() => this._openGarage()))();
     };
-    // online
+    // online + lobby
     document.getElementById('onlineBtn').onclick = () => this._openOnline();
-    document.getElementById('connectBtn').onclick = () => this._connectOnline();
+    document.getElementById('createRoomBtn').onclick = () => this._startOnline('create');
+    document.getElementById('joinRoomBtn').onclick = () => this._startOnline('join');
     document.getElementById('onlineBackBtn').onclick = () => {
       document.getElementById('online').classList.add('hidden');
       document.getElementById('menu').classList.remove('hidden');
     };
+    document.getElementById('lobbyStartBtn').onclick = () => { if (this._isHost) this.net.start(); };
+    document.getElementById('lobbyLeaveBtn').onclick = () => this._leaveLobby();
+    document.getElementById('lobbyCarPrev').onclick = () => this._lobbyCar(-1);
+    document.getElementById('lobbyCarNext').onclick = () => this._lobbyCar(1);
     // pause menu
     document.getElementById('resumeBtn').onclick = () => this._setPaused(false);
     document.getElementById('quitBtn').onclick = () => this._quitToMenu();
@@ -326,6 +410,37 @@ class Game {
     this.online = false;
     this.careerStats = { landed: 0, pickups: 0, gotWrecked: false, fans: 0 };
     this._openGarage();   // pick your car, then RACE starts the event
+  }
+
+  _wireTouch() {
+    const bind = (id, name, hold) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      if (hold) {
+        const down = (e) => {
+          e.preventDefault();
+          try { el.setPointerCapture(e.pointerId); } catch (_) {}  // hold until finger lifts, even if it drifts off
+          touchSet(name, true); el.classList.add('on');
+        };
+        const up = (e) => { e.preventDefault(); touchSet(name, false); el.classList.remove('on'); };
+        el.addEventListener('pointerdown', down);
+        el.addEventListener('pointerup', up);
+        el.addEventListener('pointercancel', up);
+        el.addEventListener('lostpointercapture', up);
+      } else {
+        el.addEventListener('pointerdown', (e) => {
+          e.preventDefault(); touchTap(name); el.classList.add('on');
+          setTimeout(() => el.classList.remove('on'), 120);
+        });
+      }
+    };
+    bind('tLeft', 'left', true);
+    bind('tRight', 'right', true);
+    bind('tGas', 'up', true);
+    bind('tBrake', 'down', true);
+    bind('tDrift', 'handbrake', true);
+    bind('tFire', 'fire', false);
+    bind('tPause', 'pause', false);
   }
 
   _setPaused(on) {
@@ -442,11 +557,10 @@ class Game {
 
     this.player = this.vehicles[this.selIndex];
     if (this.online) {
-      // online: humans only — you plus whoever is already in the room
+      // online: humans only — you plus the remote players from the lobby
       this.racers = [this.player, ...this.remotes.values()];
       this.controllers = [];
       for (const v of this.vehicles) v.group.visible = (v === this.player);
-      this.net.send({ type: 'join', room: 'main', carIndex: this.selIndex, name: this.net._name || 'YOU' });
     } else {
       // single-player: player's car + FIELD-1 AI (shuffled)
       const others = this.vehicles.filter((v) => v !== this.player).sort(() => Math.random() - 0.5).slice(0, FIELD - 1);
@@ -600,7 +714,7 @@ class Game {
     this.hud.setNext(pos <= 1 ? 'LEAD' : this._ordinal(pos - 1));
 
     this.composer.render();
-    if (!this.finishedRace) this._renderMirror();
+    if (!this.finishedRace && !this.isMobile) this._renderMirror();   // skip extra pass on mobile
   }
 
   _buildMenuShots() {

@@ -30,6 +30,13 @@ window.addEventListener('keyup', (e) => {
   if (a) keys[a] = false;
 });
 
+// ---- touch / on-screen controls feed the same state ----
+export function touchSet(name, down) {   // held buttons (steer / gas / brake / drift)
+  if (down) { if (!keys[name]) pressedOnce.add(name); keys[name] = true; }
+  else keys[name] = false;
+}
+export function touchTap(name) { pressedOnce.add(name); }   // tap buttons (fire / pause)
+
 // Returns true once per physical press.
 export function consumePress(name) {
   if (pressedOnce.has(name)) { pressedOnce.delete(name); return true; }

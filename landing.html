@@ -87,6 +87,21 @@
     .store:hover { border-color:var(--neon); }
     .store small { display:block; opacity:.6; font-size:11px; letter-spacing:1px; }
 
+    .mobile-block { display:flex; gap:28px; align-items:center; justify-content:center; text-align:left;
+      margin:34px auto 6px; max-width:640px; flex-wrap:wrap;
+      background:rgba(6,10,20,.5); border:1px solid rgba(255,255,255,.1); border-radius:18px; padding:24px 26px; }
+    .mob-left { flex:1 1 300px; }
+    .mob-left h3 { font-size:20px; margin-bottom:8px; letter-spacing:.5px; }
+    .mob-left p { opacity:.72; font-size:14px; line-height:1.6; }
+    .steps { margin:14px 0 18px; display:flex; flex-direction:column; gap:8px; }
+    .steps div { font-size:13px; opacity:.8; line-height:1.5; }
+    .steps b { color:var(--neon); }
+    .mob-left .cta { display:inline-block; padding:13px 30px; font-size:15px; }
+    .mob-qr { text-align:center; }
+    .mob-qr img { width:200px; height:200px; border-radius:14px; background:#fff; padding:10px; display:block; }
+    .mob-qr span { display:block; margin-top:10px; font-size:12px; letter-spacing:1px; opacity:.6; }
+    @media (max-width:560px){ .mob-qr { display:none; } }
+
     footer { padding:40px 0 60px; text-align:center; opacity:.5; font-size:13px; letter-spacing:1px; border-top:1px solid rgba(255,255,255,.06); }
   </style>
 </head>
@@ -160,18 +175,36 @@
     <div class="wrap">
       <div class="box">
         <div class="h2" style="margin-bottom:10px">Get OVERDRIVE</div>
-        <p style="opacity:.75; max-width:520px; margin:0 auto; line-height:1.6">
-          Play free right now in your browser, or install it as an app. Store builds are wrapped from the same PWA.
+        <p style="opacity:.75; max-width:540px; margin:0 auto; line-height:1.6">
+          Play free on any device in your browser — or install it as an app. Works on desktop and mobile.
         </p>
         <div class="dl-btns">
           <a class="cta big" href="./index.html">▶ PLAY IN BROWSER</a>
           <a class="ghost big" id="installBtn2" href="#">⬇ INSTALL APP</a>
         </div>
-        <div class="dl-btns">
+
+        <!-- Mobile -->
+        <div class="mobile-block">
+          <div class="mob-left">
+            <h3>📱 Play on your phone</h3>
+            <p>Full on-screen touch controls — steer, gas, brake, drift &amp; fire. Turn your phone landscape for the best view. Online multiplayer works on mobile too.</p>
+            <div class="steps">
+              <div><b>Android</b> — open in Chrome → menu <b>⋮</b> → <b>Install app</b> (or Add to Home screen).</div>
+              <div><b>iPhone</b> — open in Safari → <b>Share ⬆</b> → <b>Add to Home Screen</b>.</div>
+            </div>
+            <a class="cta" href="./index.html">▶ PLAY ON MOBILE</a>
+          </div>
+          <div class="mob-qr">
+            <img id="qr" alt="Scan to play OVERDRIVE on your phone" width="200" height="200" />
+            <span>Scan to play on your phone</span>
+          </div>
+        </div>
+
+        <div class="dl-btns" style="margin-top:26px">
           <a class="store" id="androidLink" href="#" title="Wrap with PWABuilder, then paste your Play Store link here"><span>🤖</span><span><small>GET IT ON</small>Google Play</span></a>
           <a class="store" id="msLink" href="#" title="Wrap with PWABuilder, then paste your Microsoft Store link here"><span>⊞</span><span><small>GET IT ON</small>Microsoft Store</span></a>
         </div>
-        <p class="note" style="margin-top:22px">Store links appear once you publish the wrapped builds (see DEPLOY.md).</p>
+        <p class="note" style="margin-top:20px">Store app links appear here once you publish the wrapped builds (see DEPLOY.md). Until then, "Install app" gives the full app on any device.</p>
       </div>
     </div>
   </section>
@@ -191,6 +224,15 @@
     }
     document.getElementById('installBtn').addEventListener('click', doInstall);
     document.getElementById('installBtn2').addEventListener('click', doInstall);
+    // QR code that opens the game on a phone — points to this deployment's game URL
+    (function () {
+      const qr = document.getElementById('qr');
+      if (!qr) return;
+      const gameUrl = location.origin + location.pathname.replace(/[^/]*$/, '') + 'index.html';
+      qr.src = 'https://api.qrserver.com/v1/create-qr-code/?size=220x220&margin=6&data=' + encodeURIComponent(gameUrl);
+      qr.onerror = () => { const b = document.querySelector('.mob-qr'); if (b) b.style.display = 'none'; };
+    })();
+
     // register the service worker so the site + game are installable/offline
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('./sw.js').catch(() => {});
   </script>

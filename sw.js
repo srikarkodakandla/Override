@@ -1,6 +1,6 @@
 // Minimal service worker — caches the app shell so OVERDRIVE is installable
 // and loads offline (single-player). Multiplayer still needs the live server.
-const CACHE = 'overdrive-v1';
+const CACHE = 'overdrive-v2';
 const SHELL = [
   './index.html',
   './manifest.webmanifest',
@@ -20,15 +20,17 @@ self.addEventListener('activate', (e) => {
   self.clients.claim();
 });
 
+// Network-first: always fetch the latest when online (so updates reach players),
+// fall back to the cache only when offline. Keeps single-player playable offline.
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
   // never intercept websockets or cross-origin CDN (three.js) — let them go to network
   if (e.request.method !== 'GET' || url.origin !== location.origin) return;
   e.respondWith(
-    caches.match(e.request).then((hit) => hit || fetch(e.request).then((res) => {
+    fetch(e.request).then((res) => {
       const copy = res.clone();
       caches.open(CACHE).then((c) => c.put(e.request, copy)).catch(() => {});
       return res;
-    }).catch(() => hit))
+    }).catch(() => caches.match(e.request))
   );
 });

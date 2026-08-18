@@ -2,18 +2,22 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>OVERDRIVE</title>
   <link rel="manifest" href="./manifest.webmanifest" />
   <meta name="theme-color" content="#17e0ff" />
   <link rel="icon" href="./icon.svg" type="image/svg+xml" />
-  <script>if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}</script>
+  <script>
+    if('serviceWorker' in navigator){window.addEventListener('load',()=>navigator.serviceWorker.register('./sw.js').catch(()=>{}));}
+    if(('ontouchstart' in window)||navigator.maxTouchPoints>0){window.addEventListener('DOMContentLoaded',()=>document.body.classList.add('touch'));}
+  </script>
   <style>
     :root { --neon: #17e0ff; }
     * { margin: 0; padding: 0; box-sizing: border-box; }
-    html, body { width: 100%; height: 100%; overflow: hidden; background: #05060c; font-family: "Segoe UI", system-ui, sans-serif; color: #fff; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #05060c; font-family: "Segoe UI", system-ui, sans-serif; color: #fff;
+      overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
     #app { position: fixed; inset: 0; }
-    canvas { display: block; }
+    canvas { display: block; touch-action: none; }
 
     /* ---------- HUD ---------- */
     #hud { position: fixed; inset: 0; pointer-events: none; z-index: 10; }
@@ -98,6 +102,39 @@
     /* Prompt hint */
     #hint { bottom: 30px; left: 50%; transform: translateX(-50%); font-size: 13px;
       letter-spacing: 2px; opacity: .55; text-align: center; }
+
+    /* On-screen touch controls (shown only on touch devices, during a race) */
+    #touch { display: none; }
+    body.touch #touch { display: block; position: absolute; inset: 0; }
+    body.touch #hint { display: none; }
+    body.touch #mirrorFrame { display: none; }   /* mirror render is skipped on mobile for perf */
+    #touch .tbtn { pointer-events: auto; position: absolute; border-radius: 50%; color: #fff;
+      background: rgba(255,255,255,.12); border: 2px solid rgba(255,255,255,.3); backdrop-filter: blur(4px);
+      font-size: 30px; font-weight: 800; letter-spacing: 1px; touch-action: none; user-select: none;
+      -webkit-user-select: none; -webkit-tap-highlight-color: transparent;
+      display: flex; align-items: center; justify-content: center; transition: background .08s, transform .08s; }
+    #touch .tbtn.on { transform: scale(.94); }
+    .steer { width: 86px; height: 86px; bottom: 26px; }
+    #tLeft { left: 24px; } #tLeft.on { background: rgba(23,224,255,.45); }
+    #tRight { left: 122px; } #tRight.on { background: rgba(23,224,255,.45); }
+    .gas { width: 100px; height: 100px; right: 24px; bottom: 26px; font-size: 17px;
+      background: rgba(45,224,120,.24); border-color: rgba(45,224,120,.55); }
+    .gas.on { background: rgba(45,224,120,.55); }
+    .brake { width: 84px; height: 84px; right: 134px; bottom: 30px; font-size: 13px;
+      background: rgba(255,80,80,.22); border-color: rgba(255,80,80,.5); }
+    .brake.on { background: rgba(255,80,80,.5); }
+    .fire { width: 76px; height: 76px; right: 46px; bottom: 138px; font-size: 30px;
+      background: rgba(23,224,255,.22); border-color: rgba(23,224,255,.55); }
+    .fire.on { background: rgba(23,224,255,.55); }
+    .drift { width: 76px; height: 76px; right: 138px; bottom: 126px; font-size: 12px;
+      background: rgba(155,91,255,.24); border-color: rgba(155,91,255,.55); }
+    .drift.on { background: rgba(155,91,255,.55); }
+    .tp { width: 50px; height: 50px; top: 74px; left: 26px; font-size: 15px; }
+    @media (max-height: 460px){
+      .steer,.brake,.fire,.drift{ width: 72px; height: 72px; }
+      .gas{ width: 84px; height: 84px; }
+      #tRight{ left: 108px; } .brake{ right: 116px; }
+    }
 
     /* ---------- Overlays ---------- */
     .overlay { position: fixed; inset: 0; z-index: 40; display: flex; flex-direction: column;
@@ -205,6 +242,28 @@
     .online-hint b { color: var(--neon); }
     #pause { background: rgba(3,4,8,.7); backdrop-filter: blur(6px); }
 
+    /* Lobby */
+    #lobby .lobby-card { position: relative; z-index: 2; width: min(480px,92vw); margin-top: 22px;
+      background: rgba(8,12,22,.62); border: 1px solid rgba(255,255,255,.14); border-radius: 20px;
+      padding: 24px 26px; backdrop-filter: blur(8px); text-align: center; }
+    .lobby-code { font-size: 15px; letter-spacing: 3px; opacity: .8; }
+    .lobby-code b { font-size: 34px; letter-spacing: 6px; color: var(--neon); display: inline-block; margin-left: 8px;
+      text-shadow: 0 0 18px rgba(23,224,255,.5); }
+    .lobby-share { font-size: 12px; letter-spacing: 1px; opacity: .55; margin-top: 6px; }
+    .lobby-car { display: flex; align-items: center; justify-content: center; gap: 14px; margin: 20px 0 6px; font-size: 14px; letter-spacing: 1px; }
+    .lobby-car b { color: #59ffd0; }
+    .lobby-car .arrow { width: 40px; height: 40px; font-size: 20px; }
+    .lobby-players { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; max-height: 34vh; overflow-y: auto; }
+    .lp { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px;
+      background: rgba(12,18,32,.6); border: 1px solid rgba(255,255,255,.1); text-align: left; }
+    .lp .dot { width: 12px; height: 12px; border-radius: 50%; box-shadow: 0 0 8px currentColor; }
+    .lp .nm { flex: 1; font-weight: 700; letter-spacing: 1px; }
+    .lp .car { font-size: 12px; opacity: .6; }
+    .lp .crown { color: #ffd166; }
+    .lobby-btns { display: flex; gap: 12px; justify-content: center; margin-top: 6px; }
+    .lobby-btns .btn { margin: 0; padding: 14px 34px; animation: none; }
+    .lobby-wait { margin-top: 14px; font-size: 13px; letter-spacing: 1px; color: #8fd0ff; }
+
     /* Garage / car select */
     #garage { justify-content: flex-end; padding-bottom: 6vh;
       background: linear-gradient(180deg, rgba(3,4,8,.5) 0%, rgba(3,4,8,0) 30%, rgba(4,6,12,.7) 80%, rgba(4,6,12,.95) 100%); }
@@ -299,6 +358,17 @@
 
     <div id="msg"></div>
     <div id="hint" class="hud-corner">SHIFT fire &nbsp;·&nbsp; SPACE drift &nbsp;·&nbsp; C camera &nbsp;·&nbsp; M mute</div>
+
+    <!-- on-screen controls (touch devices) -->
+    <div id="touch">
+      <button id="tPause" class="tbtn tp">❚❚</button>
+      <button id="tLeft" class="tbtn steer">◄</button>
+      <button id="tRight" class="tbtn steer">►</button>
+      <button id="tDrift" class="tbtn drift">DRIFT</button>
+      <button id="tFire" class="tbtn fire">⚡</button>
+      <button id="tBrake" class="tbtn brake">BRAKE</button>
+      <button id="tGas" class="tbtn gas">GAS</button>
+    </div>
   </div>
 
   <!-- Start menu (cinematic) -->
@@ -366,15 +436,42 @@
     <div class="online-card">
       <label>YOUR NAME</label>
       <input id="playerName" maxlength="16" placeholder="YOU" autocomplete="off" />
-      <label>SERVER ADDRESS</label>
-      <input id="serverUrl" placeholder="ws://localhost:8080" autocomplete="off" />
-      <div class="net-status" id="netStatus">not connected</div>
+      <label>ROOM CODE</label>
+      <input id="roomCode" maxlength="8" placeholder="leave blank to auto-create a code" autocomplete="off" style="text-transform:uppercase" />
+      <label>PASSWORD <span style="opacity:.5">(optional)</span></label>
+      <input id="roomPass" maxlength="24" placeholder="password to protect the room" autocomplete="off" />
+      <div id="serverRow" style="display:none">
+        <label>SERVER ADDRESS</label>
+        <input id="serverUrl" placeholder="ws://localhost:8080" autocomplete="off" />
+      </div>
+      <div class="net-status" id="netStatus">Create a room and share the code — or join a friend's room.</div>
       <div class="online-btns">
         <button class="btn btn2" id="onlineBackBtn">BACK</button>
-        <button class="btn" id="connectBtn">CONNECT</button>
+        <button class="btn btn2" id="joinRoomBtn">JOIN</button>
+        <button class="btn" id="createRoomBtn">CREATE</button>
       </div>
     </div>
-    <div class="online-hint">Run the server in <b>/server</b> (<b>npm i &amp;&amp; npm start</b>), or paste your deployed server URL. Everyone who connects to the same server races together.</div>
+    <div class="online-hint">The host creates a room, everyone else joins with the code (and password if set), then the host starts the race when ready. First connection can take a few seconds while the server wakes up.</div>
+  </div>
+
+  <!-- Lobby -->
+  <div id="lobby" class="overlay hidden">
+    <div class="title" style="font-size:clamp(40px,8vw,92px)">LOBBY</div>
+    <div class="lobby-card">
+      <div class="lobby-code">ROOM CODE <b id="lobbyCode">—</b></div>
+      <div class="lobby-share">Share this code so friends can join.</div>
+      <div class="lobby-car">
+        <button class="arrow" id="lobbyCarPrev">‹</button>
+        <span>YOUR CAR · <b id="lobbyCarName">FALCON S</b></span>
+        <button class="arrow" id="lobbyCarNext">›</button>
+      </div>
+      <div class="lobby-players" id="lobbyPlayers"></div>
+      <div class="lobby-btns">
+        <button class="btn btn2" id="lobbyLeaveBtn">LEAVE</button>
+        <button class="btn" id="lobbyStartBtn">START RACE</button>
+      </div>
+      <div class="lobby-wait" id="lobbyWait">Waiting for the host to start the race…</div>
+    </div>
   </div>
 
   <!-- Pause -->
